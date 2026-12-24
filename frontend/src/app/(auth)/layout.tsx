@@ -1,10 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import { AuroraBackground } from "@/components/aurora-background";
 import { useAuth } from "@/lib/auth-context";
+
+// Decorative, and pulls in three.js: load it after the page is usable.
+const AuroraBackground = dynamic(
+  () => import("@/components/aurora-background").then((m) => m.AuroraBackground),
+  { ssr: false },
+);
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   const { status } = useAuth();

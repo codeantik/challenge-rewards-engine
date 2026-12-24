@@ -43,6 +43,9 @@ function EditChallengeContent({ id }: { id: string }) {
 
   return (
     <ChallengeForm
+      // Remount when fresher data replaces a cached copy; the form only reads
+      // `initial` once, and saving stale values would revert the last edit.
+      key={data.updated_at}
       initial={data}
       isPending={isPending}
       submitLabel="Save changes"

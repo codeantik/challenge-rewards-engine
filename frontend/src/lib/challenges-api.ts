@@ -26,6 +26,13 @@ export interface ChallengeWithProgress {
   progress: ProgressOut | null;
 }
 
+/** Goal to display before the worker has written any progress: `target` for
+ * count challenges, `length` for streaks. */
+export function challengeTarget({ progress, rule_config }: ChallengeWithProgress): number {
+  const configured = rule_config.target ?? rule_config.length;
+  return progress?.target_value ?? (typeof configured === "number" ? configured : 0);
+}
+
 export function fetchWeeklyChallenges(token: string): Promise<ChallengeWithProgress[]> {
   return apiRequest<ChallengeWithProgress[]>("/challenges/weekly", { token });
 }

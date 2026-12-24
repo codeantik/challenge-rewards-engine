@@ -23,7 +23,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWeeklyChallenge } from "@/hooks/use-weekly-challenge";
 import { useAuth } from "@/lib/auth-context";
-import { fetchActiveChallenges, type ChallengeWithProgress } from "@/lib/challenges-api";
+import { challengeTarget, fetchActiveChallenges } from "@/lib/challenges-api";
 import { WEEKLY_POLL_INTERVAL_MS } from "@/lib/config";
 import { fetchStreaks } from "@/lib/progress-api";
 import { cn } from "@/lib/utils";
@@ -35,11 +35,6 @@ const CHART_COLORS = [
   "var(--color-chart-4)",
   "var(--color-chart-5)",
 ];
-
-function challengeTarget(challenge: ChallengeWithProgress): number {
-  const configured = challenge.rule_config.target;
-  return challenge.progress?.target_value ?? (typeof configured === "number" ? configured : 0);
-}
 
 function SectionSkeleton({ rows = 3 }: { rows?: number }) {
   return (
@@ -131,7 +126,7 @@ function ProgressRings() {
     const current = challenge.progress?.current_value ?? 0;
     const target = challengeTarget(challenge);
     const pct = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
-    return { name: challenge.name, value: pct, fill: CHART_COLORS[i % CHART_COLORS.length] };
+    return { id: challenge.id, name: challenge.name, value: pct, fill: CHART_COLORS[i % CHART_COLORS.length] };
   });
 
   return (
@@ -147,7 +142,7 @@ function ProgressRings() {
       </div>
       <div className="flex flex-1 flex-col gap-2">
         {rings.map((ring) => (
-          <div key={ring.name} className="flex items-center gap-2 text-sm">
+          <div key={ring.id} className="flex items-center gap-2 text-sm">
             <span
               className="size-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: ring.fill }}

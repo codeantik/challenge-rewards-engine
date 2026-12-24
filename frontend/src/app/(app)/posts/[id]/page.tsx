@@ -74,7 +74,7 @@ function CommentRow({
             </Badge>
           )}
         </div>
-        <p className="text-sm">{comment.body}</p>
+        <p className="text-sm whitespace-pre-wrap">{comment.body}</p>
         {isPostOwner && !isSolution && (
           <>
             <Button
@@ -127,6 +127,10 @@ function PostDetailContent({ id }: { id: string }) {
     queryKey: detailKey,
     queryFn: () => fetchPost(token as string, id),
     enabled: token !== null,
+    // Every GET counts as a view and emits `post_viewed`, so only fetch when
+    // the user actually opens the post.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   const commentMutation = useMutation({
@@ -153,7 +157,7 @@ function PostDetailContent({ id }: { id: string }) {
           : current,
       );
 
-      return { previous };
+      return { previous, optimisticId: optimisticComment.id };
     },
     onError: (error, _body, context) => {
       queryClient.setQueryData(detailKey, context?.previous);
@@ -161,11 +165,16 @@ function PostDetailContent({ id }: { id: string }) {
         error instanceof ApiError ? error.message : "Couldn't post comment. Please try again.",
       );
     },
-    onSuccess: () => {
+    onSuccess: (comment, _body, context) => {
       setCommentBody("");
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: detailKey });
+      queryClient.setQueryData<PostDetail>(detailKey, (current) =>
+        current
+          ? {
+              ...current,
+              comments: current.comments.map((c) => (c.id === context.optimisticId ? comment : c)),
+            }
+          : current,
+      );
     },
   });
 
@@ -186,9 +195,6 @@ function PostDetailContent({ id }: { id: string }) {
       toast.error(
         error instanceof ApiError ? error.message : "Couldn't mark solution. Please try again.",
       );
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: detailKey });
     },
   });
 
