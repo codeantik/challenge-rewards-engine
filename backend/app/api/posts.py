@@ -56,7 +56,7 @@ async def create_post(body: PostCreate, user: CurrentUser, db: DbSession) -> Env
 async def list_posts(
     db: DbSession,
     sort: SortOption = "latest",
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=1_000_000),
     limit: int = Query(20, ge=1, le=100),
 ) -> Envelope[list[PostOut]]:
     total_count = await db.scalar(select(func.count()).select_from(Post))
@@ -70,9 +70,9 @@ async def list_posts(
         # dividing by ~0, so it doesn't spike to the top on a single view.
         age_hours = func.extract("epoch", func.now() - Post.created_at) / 3600.0
         score = (Post.comment_count * 3 + Post.view_count) / func.power(age_hours + 2, 1.5)
-        stmt = stmt.order_by(score.desc())
+        stmt = stmt.order_by(score.desc(), Post.created_at.desc(), Post.id.desc())
     else:
-        stmt = stmt.order_by(Post.created_at.desc())
+        stmt = stmt.order_by(Post.created_at.desc(), Post.id.desc())
 
     stmt = stmt.offset((page - 1) * limit).limit(limit)
     posts = (await db.scalars(stmt)).all()
@@ -92,7 +92,8 @@ async def get_post(
     if post is None:
         raise _not_found("post")
 
-    post.view_count += 1
+    # Incremented in SQL: a read-modify-write here loses concurrent updates.
+    post.view_count = Post.view_count + 1
     await ingest_event(
         db, event_type="post_viewed", user_id=user.id, payload={"post_id": str(post.id)}
     )
@@ -122,7 +123,7 @@ async def create_comment(
 
     comment = Comment(post_id=post_id, author_id=user.id, body=body.body)
     db.add(comment)
-    post.comment_count += 1
+    post.comment_count = Post.comment_count + 1
     await db.flush()
 
     await ingest_event(
@@ -150,6 +151,9 @@ async def mark_solution(
     comment = await db.get(Comment, comment_id)
     if comment is None or comment.post_id != post_id:
         raise _not_found("comment")
+
+    if post.solution_comment_id == comment.id:
+        return Envelope(data=PostOut.model_validate(post))  # no-op must not earn an event
 
     post.solution_comment_id = comment.id
     await ingest_event(

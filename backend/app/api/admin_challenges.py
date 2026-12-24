@@ -23,6 +23,7 @@ from app.schemas.challenges import (
     ChallengeStatusLiteral,
     ChallengeUpdate,
     validate_challenge_config,
+    validate_window,
 )
 
 router = APIRouter(prefix="/admin/challenges", tags=["admin-challenges"])
@@ -88,17 +89,23 @@ async def update_challenge(
     updates = body.model_dump(exclude_unset=True)
     reward = updates.pop("reward", None)
 
-    # `type` and `rule_config` are only meaningfully valid together — if the
-    # caller touched either, re-validate the merged (post-update) values
+    # `type`/`rule_config` and `start_at`/`end_at` are only meaningfully valid
+    # as pairs — if the caller touched either half, re-validate the merged (post-update) values
     # *before* mutating the tracked entity, so a rejected PATCH never leaves
     # a half-applied change sitting in the session.
-    if "type" in updates or "rule_config" in updates:
-        merged_type = updates.get("type", challenge.type)
-        merged_rule_config = updates.get("rule_config", challenge.rule_config)
-        try:
-            validate_challenge_config(merged_type, merged_rule_config)
-        except ValueError as exc:
-            raise AppError("VALIDATION_ERROR", str(exc), status_code=422) from exc
+    try:
+        if "type" in updates or "rule_config" in updates:
+            validate_challenge_config(
+                updates.get("type", challenge.type),
+                updates.get("rule_config", challenge.rule_config),
+            )
+        if "start_at" in updates or "end_at" in updates:
+            validate_window(
+                updates.get("start_at", challenge.start_at),
+                updates.get("end_at", challenge.end_at),
+            )
+    except ValueError as exc:
+        raise AppError("VALIDATION_ERROR", str(exc), status_code=422) from exc
 
     for field, value in updates.items():
         setattr(challenge, field, value)

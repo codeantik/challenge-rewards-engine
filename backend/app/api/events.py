@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from app.api.deps import CurrentUser
 from app.core.config import get_settings
 from app.core.db import DbSession
+from app.core.errors import AppError
 from app.core.rate_limit import TokenBucketRateLimiter
 from app.core.responses import Envelope
 from app.schemas.events import EventIn, EventOut
@@ -38,13 +39,16 @@ async def create_event(body: EventIn, user: CurrentUser, db: DbSession) -> Envel
     # and a well-behaved retrier isn't going to be anywhere near the limit.
     _rate_limiter.check(user.id)
 
-    event, _is_new = await ingest_event(
+    event, is_new = await ingest_event(
         db,
         event_type=body.event_type,
         user_id=user.id,
         payload=body.payload,
         event_id=body.event_id,
     )
+    if not is_new and event.user_id != user.id:
+        # Replaying it would hand this caller someone else's payload.
+        raise AppError("CONFLICT", "event_id already used", status_code=409)
     await db.commit()
     await db.refresh(event)
     return Envelope(data=EventOut.model_validate(event))

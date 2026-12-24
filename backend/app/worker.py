@@ -9,9 +9,8 @@ job never exists without its event or vice versa.
 
 `claim_and_process_one` does the actual `SELECT ... FOR UPDATE SKIP LOCKED`
 claim: multiple worker processes can poll the same table concurrently
-without grabbing the same row, and a crash mid-processing just leaves the
-row `processing` forever rather than corrupting anything (a stuck-row
-reaper is a reasonable follow-up, not implemented here).
+without grabbing the same row, and a crash mid-processing rolls the claim
+back with everything else, so the row is simply `pending` again.
 
 Delivery is at-least-once (a job can be retried after a failure); combined
 with `evaluate_event`'s recompute-from-source-events idempotency, the
@@ -68,7 +67,11 @@ async def claim_and_process_one(db: AsyncSession) -> bool:
         return True
 
     try:
-        await evaluate_event(db, event)
+        # Savepoint: a DB error aborts the transaction, and without one the
+        # commit below would fail too — the attempt would go unrecorded and
+        # this job would be re-claimed forever, blocking the queue.
+        async with db.begin_nested():
+            await evaluate_event(db, event)
     except Exception as exc:
         job.attempts += 1
         job.last_error = str(exc)[:2000]

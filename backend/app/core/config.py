@@ -55,6 +55,7 @@ class Settings(BaseSettings):
         parts = urlsplit(url)
         query = dict(parse_qsl(parts.query))
         sslmode = query.pop("sslmode", None)
+        query.pop("channel_binding", None)  # in Neon's URLs; asyncpg rejects it
         if sslmode in ("require", "verify-ca", "verify-full"):
             self.database_ssl = True
         url = urlunsplit(parts._replace(query=urlencode(query)))

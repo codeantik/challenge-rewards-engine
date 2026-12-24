@@ -12,7 +12,7 @@ job twice).
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -37,9 +37,11 @@ def completion_key(challenge: Challenge, *, now: datetime, tz: ZoneInfo) -> str:
     return "once"
 
 
-async def disburse_reward(db: AsyncSession, *, user_id: uuid.UUID, challenge: Challenge) -> None:
+async def disburse_reward(
+    db: AsyncSession, *, user_id: uuid.UUID, challenge: Challenge, as_of: datetime
+) -> None:
     tz = ZoneInfo(get_settings().forum_timezone)
-    key = completion_key(challenge, now=datetime.now(UTC), tz=tz)
+    key = completion_key(challenge, now=as_of, tz=tz)
 
     stmt = (
         pg_insert(Reward)

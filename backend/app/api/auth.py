@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser
 from app.core.db import DbSession
@@ -22,11 +25,15 @@ async def register(body: RegisterRequest, db: DbSession) -> Envelope[TokenOut]:
 
     user = User(
         email=body.email,
-        password_hash=hash_password(body.password),
+        # bcrypt takes ~200ms of CPU; off the event loop so other requests proceed.
+        password_hash=await asyncio.to_thread(hash_password, body.password),
         role=UserRole.user.value,
     )
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # lost a race with an identical registration
+        raise AppError("CONFLICT", "email already registered", status_code=409) from exc
     await db.refresh(user)
 
     token = create_access_token(user.id)
@@ -36,7 +43,9 @@ async def register(body: RegisterRequest, db: DbSession) -> Envelope[TokenOut]:
 @router.post("/login", response_model=Envelope[TokenOut])
 async def login(body: LoginRequest, db: DbSession) -> Envelope[TokenOut]:
     user = await db.scalar(select(User).where(User.email == body.email))
-    if user is None or not verify_password(body.password, user.password_hash):
+    if user is None or not await asyncio.to_thread(
+        verify_password, body.password, user.password_hash
+    ):
         raise AppError("UNAUTHORIZED", "invalid email or password", status_code=401)
 
     token = create_access_token(user.id)
