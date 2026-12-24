@@ -52,16 +52,16 @@ export function useCreatePost() {
         created_at: new Date().toISOString(),
       };
 
-      queryClient.setQueryData<PostListResult>(FEED_LANDING_KEY, (current) => {
-        const base = current ?? {
-          posts: [],
-          meta: { page: 1, limit: 20, total: 0, total_pages: 1 },
-        };
-        return {
-          posts: [optimisticPost, ...base.posts],
-          meta: { ...base.meta, total: base.meta.total + 1 },
-        };
-      });
+      // Only onto a loaded feed: with nothing cached there is nothing to roll
+      // back to, so a failed post would linger as the feed's only entry.
+      queryClient.setQueryData<PostListResult>(FEED_LANDING_KEY, (current) =>
+        current
+          ? {
+              posts: [optimisticPost, ...current.posts],
+              meta: { ...current.meta, total: current.meta.total + 1 },
+            }
+          : current,
+      );
 
       router.push("/feed");
       return { previous } satisfies MutationContext;

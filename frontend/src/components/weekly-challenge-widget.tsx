@@ -9,12 +9,12 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/lib/auth-context";
 import { useWeeklyChallenge } from "@/hooks/use-weekly-challenge";
-import type { ChallengeWithProgress } from "@/lib/challenges-api";
+import { challengeTarget, type ChallengeWithProgress } from "@/lib/challenges-api";
 import { cn } from "@/lib/utils";
 
 function ChallengeRow({ challenge }: { challenge: ChallengeWithProgress }) {
   const current = challenge.progress?.current_value ?? 0;
-  const target = challenge.progress?.target_value ?? (challenge.rule_config.target as number) ?? 0;
+  const target = challengeTarget(challenge);
   const complete = challenge.progress?.is_complete ?? false;
   const pct = target > 0 ? Math.round((current / target) * 100) : 0;
 

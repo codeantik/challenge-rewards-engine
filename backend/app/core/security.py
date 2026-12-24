@@ -20,12 +20,21 @@ from app.core.config import get_settings
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
 
 
+# bcrypt only ever uses the first 72 bytes; since 5.0 it raises on longer input
+# instead of truncating, so truncate here to keep existing hashes valid.
+_BCRYPT_MAX_BYTES = 72
+
+
+def _password_bytes(password: str) -> bytes:
+    return password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    return bcrypt.checkpw(_password_bytes(password), password_hash.encode("utf-8"))
 
 
 def create_access_token(user_id: UUID) -> str:

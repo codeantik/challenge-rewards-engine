@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import FastAPI, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
@@ -62,9 +63,13 @@ def _sanitize_validation_errors(errors: Sequence[dict[str, Any]]) -> list[dict[s
     `ValueError`) — that's not JSON-serializable, so `json.dumps` blows up
     turning a 422 into an unhandled 500. Swap it for its string form; that's
     the only non-serializable field pydantic ever puts in `.errors()`.
+
+    `input` is dropped: it echoes the submitted value (passwords included),
+    and a NaN in it can't be serialized either.
     """
     sanitized = []
     for err in errors:
+        err = {k: v for k, v in err.items() if k != "input"}
         ctx = err.get("ctx")
         if isinstance(ctx, dict) and isinstance(ctx.get("error"), BaseException):
             err = {**err, "ctx": {**ctx, "error": str(ctx["error"])}}
@@ -146,6 +151,21 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=_error_body(code, str(exc.detail), request_id),
+            headers={"X-Request-Id": request_id},
+        )
+
+    @app.exception_handler(DBAPIError)
+    async def handle_db_error(request: Request, exc: DBAPIError) -> JSONResponse:
+        # SQLSTATE class 22 is "data exception": the client sent a value
+        # Postgres can't store (e.g. a NUL character). The rest is on us.
+        if not str(getattr(exc.orig, "sqlstate", None) or "").startswith("22"):
+            raise exc
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content=_error_body(
+                "VALIDATION_ERROR", "request contains a value that cannot be stored", request_id
+            ),
             headers={"X-Request-Id": request_id},
         )
 

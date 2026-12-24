@@ -1,8 +1,16 @@
+"use client";
+
+import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 
-import { AuroraBackground } from "@/components/aurora-background";
 import { Sidebar } from "@/components/shell/sidebar";
 import { WeeklyChallengeWidget } from "@/components/weekly-challenge-widget";
+
+// Decorative, and pulls in three.js: load it after the page is usable.
+const AuroraBackground = dynamic(
+  () => import("@/components/aurora-background").then((m) => m.AuroraBackground),
+  { ssr: false },
+);
 
 /** Shell A: left sidebar · feed/content · right rail. Mounted once by the
  * `(app)` route group layout so every authenticated page gets the same nav

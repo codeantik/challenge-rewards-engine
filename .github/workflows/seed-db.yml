@@ -18,6 +18,7 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       FORUM_TIMEZONE: UTC
+      SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,4 +32,7 @@ jobs:
 
       - name: Run seed script
         working-directory: backend
-        run: python -m app.scripts.seed
+        # Refuse to fall back to the default password published in this repo.
+        run: |
+          : "${SEED_ADMIN_PASSWORD:?add a SEED_ADMIN_PASSWORD repository secret first}"
+          python -m app.scripts.seed

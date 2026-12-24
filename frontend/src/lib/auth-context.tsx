@@ -1,9 +1,10 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
 import { AUTH_UNAUTHORIZED_EVENT } from "@/lib/api";
-import { type AuthUser, loginUser, registerUser } from "@/lib/auth-api";
+import { type AuthUser, loginUser, registerUser, type TokenResponse } from "@/lib/auth-api";
 import { AUTH_STORAGE_KEY } from "@/lib/config";
 
 interface StoredSession {
@@ -76,20 +77,31 @@ function parseSession(raw: string | null | undefined): StoredSession | null {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const raw = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const session = useMemo(() => parseSession(raw), [raw]);
   const status: AuthStatus =
     raw === undefined ? "loading" : session ? "authenticated" : "unauthenticated";
 
-  const login = useCallback(async (email: string, password: string) => {
-    const result = await loginUser(email, password);
-    writeSession({ token: result.access_token, user: result.user });
-  }, []);
+  // Query keys don't carry the user, so a new session must start from an empty
+  // cache or it would show the previous user's rewards and progress.
+  const startSession = useCallback(
+    (result: TokenResponse) => {
+      queryClient.clear();
+      writeSession({ token: result.access_token, user: result.user });
+    },
+    [queryClient],
+  );
 
-  const register = useCallback(async (email: string, password: string) => {
-    const result = await registerUser(email, password);
-    writeSession({ token: result.access_token, user: result.user });
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => startSession(await loginUser(email, password)),
+    [startSession],
+  );
+
+  const register = useCallback(
+    async (email: string, password: string) => startSession(await registerUser(email, password)),
+    [startSession],
+  );
 
   const logout = useCallback(() => {
     writeSession(null);

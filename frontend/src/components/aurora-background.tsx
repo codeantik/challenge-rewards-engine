@@ -137,11 +137,9 @@ export function AuroraBackground({
       const height = parent!.clientHeight;
       renderer.setSize(width, height, false);
       uniforms.uResolution.value.set(width, height);
+      // Resizing clears the canvas, and without a loop nothing redraws it.
+      if (reduceMotion) renderFrame();
     }
-    resize();
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(parent);
-
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // `THREE.Clock` is deprecated in favor of `Timer`, which needs an
     // explicit `update()` per frame (fed the rAF timestamp) before
@@ -167,10 +165,16 @@ export function AuroraBackground({
     }
 
     function onVisibilityChange() {
+      // The frame queued before hiding is still pending; without cancelling it
+      // every tab switch would leave one more loop running.
+      cancelAnimationFrame(frameId);
       if (!document.hidden && !disposed) loop();
     }
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    resize();
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(parent);
     loop();
 
     return () => {

@@ -5,6 +5,7 @@ paginated reward ledger. Auth-scoped to the caller only — there is no
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from math import ceil
 
 from fastapi import APIRouter, Query
@@ -13,12 +14,17 @@ from sqlalchemy import func, select
 from app.api.deps import CurrentUser
 from app.core.db import DbSession
 from app.core.responses import Envelope
-from app.models.challenge import Challenge, ChallengeStatus
+from app.models.challenge import Challenge
 from app.models.progress import Progress
 from app.models.reward import Reward
 from app.schemas.progress import ProgressOut, StreakOut
 from app.schemas.rewards import RewardOut, RewardsSummaryOut, RewardTypeSummary
-from app.services.strategies import STREAK_CHALLENGE_TYPES, compute_user_streak
+from app.services.strategies import (
+    STREAK_CHALLENGE_TYPES,
+    compute_user_streak,
+    current_progress,
+    running_at,
+)
 
 router = APIRouter(prefix="/users/me", tags=["users"])
 
@@ -26,19 +32,27 @@ router = APIRouter(prefix="/users/me", tags=["users"])
 @router.get("/progress", response_model=Envelope[list[ProgressOut]])
 async def get_my_progress(user: CurrentUser, db: DbSession) -> Envelope[list[ProgressOut]]:
     stmt = (
-        select(Progress)
+        select(Challenge, Progress)
+        .join(Progress, Progress.challenge_id == Challenge.id)
         .where(Progress.user_id == user.id)
         .order_by(Progress.updated_at.desc())
     )
-    rows = (await db.scalars(stmt)).all()
-    return Envelope(data=[ProgressOut.model_validate(p) for p in rows])
+    now = datetime.now(UTC)
+    rows = (await db.execute(stmt)).all()
+    return Envelope(
+        data=[
+            ProgressOut.model_validate(progress)
+            for challenge, progress in rows
+            if current_progress(challenge, progress, now=now) is not None
+        ]
+    )
 
 
 @router.get("/streaks", response_model=Envelope[list[StreakOut]])
 async def get_my_streaks(user: CurrentUser, db: DbSession) -> Envelope[list[StreakOut]]:
     stmt = select(Challenge).where(
         Challenge.type.in_(STREAK_CHALLENGE_TYPES),
-        Challenge.status == ChallengeStatus.active.value,
+        running_at(datetime.now(UTC)),
     )
     challenges = (await db.scalars(stmt)).all()
 
@@ -62,7 +76,7 @@ async def get_my_streaks(user: CurrentUser, db: DbSession) -> Envelope[list[Stre
 async def get_my_rewards(
     user: CurrentUser,
     db: DbSession,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=1_000_000),
     limit: int = Query(20, ge=1, le=100),
 ) -> Envelope[list[RewardOut]]:
     total_count = await db.scalar(
@@ -73,7 +87,8 @@ async def get_my_rewards(
     stmt = (
         select(Reward)
         .where(Reward.user_id == user.id)
-        .order_by(Reward.created_at.desc())
+        # Rewards from one evaluation share a created_at; id keeps pages stable.
+        .order_by(Reward.created_at.desc(), Reward.id)
         .offset((page - 1) * limit)
         .limit(limit)
     )

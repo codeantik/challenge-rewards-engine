@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.progress import ProgressOut
-from app.services.strategies import STRATEGIES
+from app.services.strategies import MAX_INT4, STRATEGIES
 
 ChallengeStatusLiteral = Literal["draft", "active", "expired", "archived"]
 ChallengePeriodLiteral = Literal["one_time", "weekly"]
@@ -19,7 +19,7 @@ class RewardConfig(BaseModel):
     """
 
     type: str = Field(min_length=1, max_length=50)
-    amount: int = Field(gt=0)
+    amount: int = Field(gt=0, le=MAX_INT4)
 
 
 def validate_challenge_config(type_: str, rule_config: dict[str, Any]) -> None:
@@ -32,6 +32,13 @@ def validate_challenge_config(type_: str, rule_config: dict[str, Any]) -> None:
     if strategy is None:
         raise ValueError(f"unknown challenge type '{type_}'; must be one of {sorted(STRATEGIES)}")
     strategy.validate_config(rule_config)
+
+
+def validate_window(start_at: datetime | None, end_at: datetime | None) -> None:
+    """Shared by create and PATCH, like `validate_challenge_config`."""
+    # `.timestamp()` because a naive and an aware datetime don't compare.
+    if start_at and end_at and start_at.timestamp() >= end_at.timestamp():
+        raise ValueError("end_at must be after start_at")
 
 
 class ChallengeCreate(BaseModel):
@@ -48,10 +55,8 @@ class ChallengeCreate(BaseModel):
 
     @model_validator(mode="after")
     def _validate_rule_config(self) -> ChallengeCreate:
-        try:
-            validate_challenge_config(self.type, self.rule_config)
-        except ValueError as exc:
-            raise ValueError(str(exc)) from exc
+        validate_challenge_config(self.type, self.rule_config)
+        validate_window(self.start_at, self.end_at)
         return self
 
 
@@ -71,6 +76,18 @@ class ChallengeUpdate(BaseModel):
     period: ChallengePeriodLiteral | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _reject_explicit_nulls(self) -> ChallengeUpdate:
+        """`None` means "omitted" above; only the window is clearable."""
+        nulls = sorted(
+            name
+            for name in self.model_fields_set - {"start_at", "end_at"}
+            if getattr(self, name) is None
+        )
+        if nulls:
+            raise ValueError(f"cannot be null: {', '.join(nulls)}")
+        return self
 
 
 class ChallengeOut(BaseModel):
